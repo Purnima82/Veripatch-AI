@@ -1,7 +1,7 @@
 from pathlib import Path
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
-from .index import search
+from .index import search, chunks
 
 app = FastAPI(title="VeriPatch AI")
 
@@ -15,4 +15,6 @@ def health():
 
 @app.get("/locate")
 def locate(issue: str):
-    return search("examples/buggy_app", issue)
+    if issue.strip().lower() == "all":
+        return chunks("examples/buggy_app")
+    return search("examples/buggy_app", issue, k=1)
