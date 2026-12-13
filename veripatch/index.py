@@ -30,4 +30,5 @@ def search(repo, issue, k=5):
     bm25 = BM25Okapi([tokens(c["file"] + " " + c["code"]) for c in items])
     scores = bm25.get_scores(tokens(issue))
     order = sorted(range(len(items)), key=lambda i: scores[i], reverse=True)
-    return [items[i] for i in order[:k]]
+    words = set(tokens(issue))
+    return [items[i] for i in order if words & set(tokens(items[i]["file"] + " " + items[i]["code"]))][:k]

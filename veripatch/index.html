@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>VeriPatch AI</title>
+    <style>
+        body {
+            font-family: system-ui, sans-serif;
+            max-width: 640px;
+            margin: 40px auto;
+            padding: 0 16px;
+        }
+
+        input,
+        button {
+            font-size: 16px;
+            padding: 10px;
+        }
+
+        input {
+            width: 70%;
+        }
+
+        pre {
+            background: #f2f2f2;
+            color: #111;
+            padding: 12px;
+            overflow-x: auto;
+        }
+    </style>
+</head>
+
+<body>
+    <h1>VeriPatch AI</h1>
+    <p>Describe a bug to find the related code in the demo project.</p>
+    <input id="issue" value="average returns wrong value">
+    <button id="go">Search</button>
+    <div id="results"></div>
+    <p><a href="https://github.com/Purnima82/Veripatch-AI">See the full agent on GitHub</a></p>
+    <script>
+        document.getElementById("go").onclick = async () => {
+            const box = document.getElementById("results");
+            box.textContent = "Searching...";
+            try {
+                const issue = encodeURIComponent(document.getElementById("issue").value);
+                const res = await fetch("/locate?issue=" + issue);
+                const hits = await res.json();
+                box.textContent = hits.length ? "" : "No matching code found.";
+                for (const h of hits) {
+                    const title = document.createElement("h3");
+                    title.textContent = h.file + " : " + h.name;
+                    const code = document.createElement("pre");
+                    code.textContent = h.code;
+                    box.append(title, code);
+                }
+            } catch (e) {
+                box.textContent = "Something went wrong. Please try again.";
+            }
+        };
+    </script>
+</body>
+
+</html>
