@@ -31,4 +31,110 @@ pre{overflow-x:auto;font:14px/1.7 Consolas,monospace;margin:0;white-space:pre}
 </style>
 </head>
 <body>
-<header><h1>🐞 Bug Arena</h1><p>Pick a bug. Let the AI patch it. Your tests
+<header><h1>🐞 Bug Arena</h1><p>Pick a bug. Let the AI patch it. Your tests decide who wins.</p><b id="score">Bugs squashed: 0</b></header>
+<main>
+<div class="row" id="picks"></div>
+<div class="row">
+<div class="card"><b>Your Python code</b><textarea id="code" spellcheck="false"></textarea></div>
+<div class="card"><b>Your tests (one assert per line)</b><textarea id="tests" spellcheck="false"></textarea></div>
+</div>
+<div class="card"><b>What goes wrong?</b><input id="issue" maxlength="1000"></div>
+<button id="go">⚔️ Squash the bug</button>
+<div id="verdict" role="status">Ready when you are</div>
+<div class="card"><b>Before</b><div id="before">Not tested yet</div></div>
+<div class="card"><b>After</b><div id="after">Not tested yet</div></div>
+<div class="card"><b>What changed</b><p id="why"></p><pre id="diff"></pre></div>
+<p>Tests run in your browser. Passing them doesn’t prove code is correct. Code is sent to Google’s Gemini API, so keep private code out. <a href="https://github.com/Purnima82/Veripatch-AI">GitHub</a></p>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const challenges = [
+ ["🔁 Lazy loop", "def total(nums):\n    result = 0\n    for i in range(len(nums) - 1):\n        result += nums[i]\n    return result", "assert total([1, 2, 3]) == 6\nassert total([]) == 0", "The last number is left out"],
+ ["🛒 Haunted cart", "def add(item, cart=[]):\n    cart.append(item)\n    return cart", "assert add('a') == ['a']\nassert add('b') == ['b']", "Old items show up in a new cart"],
+ ["🎓 Grumpy grader", "def grade(s):\n    if s >= 50:\n        return 'C'\n    elif s >= 90:\n        return 'A'\n    return 'F'", "assert grade(95) == 'A'\nassert grade(60) == 'C'\nassert grade(10) == 'F'", "95 gets a C"]
+];
+let score = 0;
+function load(c) { $("code").value = c[1]; $("tests").value = c[2]; $("issue").value = c[3]; say("Challenge loaded. Press the yellow button!"); }
+challenges.forEach(c => { const b = document.createElement("button"); b.textContent = c[0]; b.onclick = () => load(c); $("picks").append(b); });
+function say(text, cls) { $("verdict").textContent = text; $("verdict").className = cls || ""; }
+function line(text, cls) { const d = document.createElement("div"); d.className = "line " + (cls || ""); d.textContent = text; return d; }
+load(challenges[0]);
+
+const PY = `
+import ast, json
+def check(code, tests):
+    ns, out = {}, []
+    try:
+        exec(code, ns)
+        for node in ast.parse(tests).body:
+            src = ast.get_source_segment(tests, node)
+            try:
+                exec(compile(ast.Module([node], []), "t", "exec"), ns)
+                if isinstance(node, ast.Assert):
+                    out.append([src, True])
+            except Exception as e:
+                out.append([src + "  (" + type(e).__name__ + ")", False])
+    except Exception as e:
+        out.append(["Could not run: " + str(e), False])
+    return json.dumps(out)
+`;
+const WORKER = `importScripts("https://cdn.jsdelivr.net/pyodide/v0.26.4/full/pyodide.js");
+const ready = loadPyodide().then(py => { py.runPython(${JSON.stringify(PY)}); return py; });
+onmessage = async e => { const py = await ready; postMessage(py.globals.get("check")(e.data.code, e.data.tests)); };`;
+
+function run(code, tests) {
+  return new Promise((resolve, reject) => {
+    const w = new Worker(URL.createObjectURL(new Blob([WORKER])));
+    const fail = m => { clearTimeout(timer); w.terminate(); reject(new Error(m)); };
+    const timer = setTimeout(() => fail("The tests took too long."), 90000);
+    w.onerror = () => fail("Python could not load. Check your internet.");
+    w.onmessage = e => { clearTimeout(timer); w.terminate(); resolve(JSON.parse(e.data)); };
+    w.postMessage({code, tests});
+  });
+}
+const show = (id, r) => $(id).replaceChildren(...r.map(([t, ok]) => line((ok ? "✅ " : "❌ ") + t, ok ? "good" : "bad")));
+
+function diff(a, b) {
+  const rest = [...b];
+  const out = a.map(x => { const i = rest.indexOf(x); if (i < 0) return line("- " + x, "bad"); rest.splice(i, 1); return null; }).filter(Boolean);
+  const old = [...a];
+  b.forEach(x => { const i = old.indexOf(x); if (i < 0) out.push(line("+ " + x, "good")); else old.splice(i, 1); });
+  return out;
+}
+function party() {
+  for (let i = 0; i < 40; i++) {
+    const s = document.createElement("span");
+    s.className = "confetti"; s.textContent = ["🎉","✨","🐞","💛"][i % 4];
+    s.style.left = Math.random() * 100 + "vw"; s.style.animationDelay = Math.random() + "s";
+    document.body.append(s); setTimeout(() => s.remove(), 4000);
+  }
+}
+
+$("go").onclick = async () => {
+  const code = $("code").value, tests = $("tests").value;
+  $("go").disabled = true;
+  $("after").textContent = "Waiting..."; $("why").textContent = ""; $("diff").replaceChildren();
+  try {
+    say("🔍 Testing your code...");
+    const before = await run(code, tests);
+    show("before", before);
+    say("🤖 The AI is writing a patch...");
+    const res = await fetch("/fix", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({code, issue: $("issue").value})});
+    const data = await res.json();
+    if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Check your input.");
+    $("why").textContent = data.explanation;
+    $("diff").replaceChildren(...diff(code.trimEnd().split("\n"), data.content.trimEnd().split("\n")));
+    say("🧪 Testing the patch...");
+    const after = await run(data.content, tests);
+    show("after", after);
+    const passed = after.filter(r => r[1]).length;
+    if (!after.length) say("Add at least one assert test.", "no");
+    else if (passed < after.length) say("🐞 The bug survived: " + passed + " of " + after.length + " passed", "no");
+    else if (before.every(r => r[1])) say("Tests pass, but they never caught a bug.");
+    else { say("🏆 Verified! All " + passed + " tests pass", "ok"); $("score").textContent = "Bugs squashed: " + ++score; party(); }
+  } catch (e) { say(e.message, "no"); }
+  $("go").disabled = false;
+};
+</script>
+</body>
+</html>
