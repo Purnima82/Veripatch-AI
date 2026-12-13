@@ -21,5 +21,12 @@ Needs Docker and the variables LLM_BASE_URL, LLM_API_KEY and LLM_MODEL.
     docker build -f Dockerfile.sandbox -t veripatch-sandbox .
     python -m veripatch.agent examples/buggy_app "average returns wrong value"
 
+## Check a whole project
+Runs all the tests, then fixes failing files one at a time:
+
+    python -m veripatch.check examples/buggy_app
+
+It can only detect bugs that the tests catch.
+
 ## Limitations
 Tested only on a small demo bug. Passing tests does not prove a fix is correct.
