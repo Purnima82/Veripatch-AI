@@ -1,3 +1,4 @@
+import os
 import time
 from pathlib import Path
 
@@ -27,6 +28,11 @@ def health():
     return {"status": "ok"}
 
 
+@app.get("/diag")
+def diag():
+    return {name: bool(os.environ.get(name)) for name in ("LLM_BASE_URL", "LLM_MODEL", "LLM_API_KEY")}
+
+
 @app.get("/locate")
 def locate(issue: str):
     return search("examples/buggy_app", issue, k=1)
@@ -44,5 +50,8 @@ def fix(bug: Bug):
         result = propose_fix(issue, {"main.py": bug.code})
         return {"content": str(result["content"]), "explanation": str(result["explanation"])}
     except Exception as error:
-        print("AI request failed:", type(error).__name__)
+        detail = ""
+        if hasattr(error, "response"):
+            detail = f" status={error.response.status_code} body={error.response.text[:300]}"
+        print("AI request failed:", type(error).__name__, str(error)[:200], detail)
         raise HTTPException(502, "The AI could not answer. Try again in a minute.")
